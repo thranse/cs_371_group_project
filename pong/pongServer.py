@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, ContextManager, Literal, Sequence, TypedDict
 
+# Import protocol types only during static checking; production imports are below.
 if TYPE_CHECKING:
     from .protocol import GameState, PaddleUpdate, ProtocolMessage
 
@@ -37,10 +38,13 @@ else:
     )
 
 
+# Network listener configuration.
 HOST = "0.0.0.0"
 PORT = 12345
 PLAYER_SIDES: tuple[Literal["left", "right"], ...] = ("left", "right")
 MAX_MESSAGE_BYTES = 4096
+
+# Server-side game geometry and update settings.
 BALL_SIZE = 5
 PADDLE_WIDTH = 10
 WALL_THICKNESS = 10
@@ -53,6 +57,7 @@ TICK_INTERVAL = 1 / TICK_RATE
 class ServerGameState:
     """State the server shares between the two connected players."""
 
+    # Paddle y coordinates are the top edges of each paddle.
     left_paddle_y: float = (SCREEN_HEIGHT / 2) - (PADDLE_HEIGHT / 2)
     right_paddle_y: float = (SCREEN_HEIGHT / 2) - (PADDLE_HEIGHT / 2)
     ball_x: float = SCREEN_WIDTH / 2
@@ -61,15 +66,21 @@ class ServerGameState:
     ball_vy: float = 0.0
     left_score: int = 0
     right_score: int = 0
+
+    # Every snapshot and accepted input has a monotonically ordered sequence.
     sequence: int = 0
     last_input_sequence: dict[Literal["left", "right"], int] = field(
         default_factory=lambda: {"left": -1, "right": -1}
     )
+
+    # The lock protects state shared by the network handlers and game loop.
     lock: ContextManager[bool] = field(default_factory=threading.Lock)
     stopped: threading.Event = field(default_factory=threading.Event)
 
 
 class PlayerClient(TypedDict):
+    """A connected socket paired with the side assigned by the server."""
+
     side: Literal["left", "right"]
     socket: socket.socket
 
@@ -99,6 +110,7 @@ def broadcast_state(
     clients: tuple[PlayerClient, PlayerClient], state: ServerGameState
 ) -> None:
     """Send the same consistent server snapshot to each connected player."""
+    # Lock once so both frames are created from the exact same game-state values.
     with state.lock:
         message = make_state_snapshot(state)
         frame = encode_message(message)
@@ -113,6 +125,8 @@ def apply_paddle_update(
 ) -> None:
     """Apply a newer client input to that player's paddle."""
     with state.lock:
+        # Reject stale or repeated sequences so delayed packets cannot overwrite
+        # newer paddle input.
         if update["sequence"] <= state.last_input_sequence[side]:
             raise ValueError("paddle sequence must increase for each player")
 
@@ -127,12 +141,15 @@ def step_game_state(state: ServerGameState) -> None:
     """Advance the authoritative ball and scoring state by one server tick."""
     with state.lock:
         state.sequence += 1
+
+        # Stop the ball after the first player reaches the winning score.
         if max(state.left_score, state.right_score) >= WINNING_SCORE:
             return
 
         state.ball_x += state.ball_vx
         state.ball_y += state.ball_vy
 
+        # Keep the ball inside the top and bottom walls.
         if state.ball_y <= WALL_THICKNESS and state.ball_vy < 0:
             state.ball_y = float(WALL_THICKNESS)
             state.ball_vy *= -1
@@ -148,6 +165,7 @@ def step_game_state(state: ServerGameState) -> None:
         ball_right = state.ball_x + BALL_SIZE
         ball_bottom = state.ball_y + BALL_SIZE
 
+        # Detect a moving ball entering the left paddle's collision rectangle.
         if (
             state.ball_vx < 0
             and state.ball_x <= left_paddle_x + PADDLE_WIDTH
@@ -161,6 +179,8 @@ def step_game_state(state: ServerGameState) -> None:
                 (int(state.ball_y) + BALL_SIZE // 2
                  - (int(state.left_paddle_y) + PADDLE_HEIGHT // 2)) // 2
             )
+
+        # Detect a moving ball entering the right paddle's collision rectangle.
         elif (
             state.ball_vx > 0
             and ball_right >= right_paddle_x
@@ -175,6 +195,7 @@ def step_game_state(state: ServerGameState) -> None:
                  - (int(state.right_paddle_y) + PADDLE_HEIGHT // 2)) // 2
             )
 
+        # Crossing either side awards the opposite player a point.
         if state.ball_x > SCREEN_WIDTH:
             state.left_score += 1
             reset_ball(state, direction=-1)
@@ -197,6 +218,8 @@ def handle_client(
     state: ServerGameState,
 ) -> None:
     """Read, validate, and apply newline-delimited paddle updates from a player."""
+    # TCP does not preserve message boundaries, so retain incomplete bytes
+    # between recv() calls and process only complete newline-terminated frames.
     pending = bytearray()
     try:
         while not state.stopped.is_set():
@@ -208,6 +231,8 @@ def handle_client(
                 line, _, remainder = pending.partition(b"\n")
                 pending = bytearray(remainder)
                 frame = line + b"\n"
+
+                # Limit both complete frames and partial unframed payloads.
                 if len(frame) > MAX_MESSAGE_BYTES:
                     raise ValueError("client message exceeds the maximum frame size")
                 update = decode_paddle_update(frame)
@@ -241,6 +266,7 @@ def run_game_loop(
     clients: tuple[PlayerClient, PlayerClient], state: ServerGameState
 ) -> None:
     """Advance and broadcast authoritative game state at a fixed update rate."""
+    # Maintain a target schedule rather than adding a sleep after each full tick.
     next_tick = time.monotonic()
     while not state.stopped.is_set():
         next_tick += TICK_INTERVAL
@@ -265,12 +291,14 @@ def serve_clients(server_socket: socket.socket) -> None:
     handlers: list[threading.Thread] = []
     state = ServerGameState()
     try:
+        # Assign sides in connection order: the first client is left.
         for player, side in enumerate(PLAYER_SIDES, start=1):
             connection, address = server_socket.accept()
             client: PlayerClient = {"side": side, "socket": connection}
             clients.append(client)
             print(f"Player {player} connected from {address}")
 
+        # Introduce both players before starting the shared simulation.
         for client in clients:
             send_message(
                 client["socket"],
@@ -279,6 +307,8 @@ def serve_clients(server_socket: socket.socket) -> None:
 
         client_pair = (clients[0], clients[1])
         broadcast_state(client_pair, state)
+
+        # Each client reader updates shared state while the main thread ticks physics.
         handlers = [
             threading.Thread(
                 target=handle_client,
@@ -291,6 +321,7 @@ def serve_clients(server_socket: socket.socket) -> None:
             handler.start()
         run_game_loop(client_pair, state)
     finally:
+        # Stop network activity, join handlers, and close every accepted socket.
         stop_session(clients, state)
         for handler in handlers:
             handler.join(timeout=1)

@@ -5,6 +5,7 @@ import math
 from typing import Literal, TypedDict, Union
 
 
+# Protocol-wide constants shared by the server and client.
 PROTOCOL_VERSION = 1
 SCREEN_WIDTH = 640
 SCREEN_HEIGHT = 480
@@ -14,6 +15,8 @@ PADDLE_TOP_MAX = SCREEN_HEIGHT - PADDLE_TOP_MIN - PADDLE_HEIGHT
 
 
 class WelcomeMessage(TypedDict):
+    """Initial message assigning a side and communicating the screen dimensions."""
+
     type: Literal["welcome"]
     protocol_version: int
     player: Literal["left", "right"]
@@ -22,12 +25,16 @@ class WelcomeMessage(TypedDict):
 
 
 class PaddleUpdate(TypedDict):
+    """One player's paddle-only input; the client does not own game state."""
+
     type: Literal["paddle"]
     sequence: int
     y: float
 
 
 class GameState(TypedDict):
+    """Authoritative state snapshot produced by the server."""
+
     type: Literal["state"]
     sequence: int
     left_paddle_y: float
