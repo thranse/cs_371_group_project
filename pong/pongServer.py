@@ -1,9 +1,9 @@
 # =================================================================================================
 # Contributing Authors:     Ethan Winston, Dylan Heineman
 # Email Addresses:          etwi236@uky.edu, dahe241@uky.edu
-# Date:                     11/29/26
-# Purpose:                  Accept two test clients and relay messages between them.
-# Misc:
+# Date:                     11/30/26
+# Purpose:                  Run the authoritative Pong server for two players and spectators.
+# Misc:                     Handles paddle input, game physics, rematch votes, and state broadcasts.
 # =================================================================================================
 
 from __future__ import annotations
@@ -92,11 +92,19 @@ class PlayerClient(TypedDict):
     side: Literal["left", "right"]
     socket: socket.socket
 
+# Author: Ethan Winston
+# Purpose: Send one protocol message to a connected socket.
+# Pre: The client socket is connected and the message follows the protocol.
+# Post: The encoded message is sent as one newline-terminated JSON frame.
 def send_message(client: socket.socket, message: ProtocolMessage) -> None:
     """Send one newline-delimited JSON message to a connected client."""
     client.sendall(encode_message(message))
 
 
+# Author: Ethan Winston
+# Purpose: Copy the current game fields into a protocol state message.
+# Pre: The caller holds the state lock.
+# Post: Returns a snapshot of the current state without modifying it.
 def make_state_snapshot(state: ServerGameState) -> GameState:
     """Build the full state message while the caller holds the state lock."""
     return {
@@ -113,6 +121,10 @@ def make_state_snapshot(state: ServerGameState) -> GameState:
     }
 
 
+# Author: Ethan Winston and Dylan Heineman
+# Purpose: Send one consistent state snapshot to players and connected spectators.
+# Pre: Both player sockets are connected; the state lock can be acquired.
+# Post: The snapshot is sent to active clients and disconnected spectators are removed.
 def broadcast_state(
     clients: tuple[PlayerClient, PlayerClient], state: ServerGameState
 ) -> None:
@@ -139,6 +151,10 @@ def broadcast_state(
             spec_sock.close()
 
 
+# Author: Ethan Winston
+# Purpose: Apply a validated paddle position from its assigned player.
+# Pre: The update has a valid position and a sequence newer than that player's last input.
+# Post: The player's paddle position and last accepted input sequence are updated.
 def apply_paddle_update(
     state: ServerGameState,
     side: Literal["left", "right"],
@@ -158,7 +174,10 @@ def apply_paddle_update(
         state.last_input_sequence[side] = update["sequence"]
 
 
-# Dylan - added to handle new rematch voting
+# Author: Dylan Heineman
+# Purpose: Record a player's rematch vote and restart or stop the session as appropriate.
+# Pre: The vote is valid and the game state and player side are initialized.
+# Post: Votes are recorded only after game over; unanimous yes resets the game, while no stops it.
 def apply_rematch_vote(
         clients: tuple[PlayerClient, PlayerClient],
         state: ServerGameState,
@@ -183,6 +202,10 @@ def apply_rematch_vote(
                 stop_session(clients, state);
 
 
+# Author: Ethan Winston
+# Purpose: Advance ball physics, collisions, and scoring by one server tick.
+# Pre: The game state has been initialized with valid coordinates, velocities, and scores.
+# Post: Ball, velocity, score, and snapshot sequence reflect one tick of play.
 def step_game_state(state: ServerGameState) -> None:
     """Advance the authoritative ball and scoring state by one server tick."""
     with state.lock:
@@ -250,6 +273,10 @@ def step_game_state(state: ServerGameState) -> None:
             reset_ball(state, direction=1)
 
 
+# Author: Ethan Winston
+# Purpose: Reset the ball to center and set its horizontal direction.
+# Pre: Direction is -1 toward the left or 1 toward the right.
+# Post: Ball position is centered, horizontal velocity matches direction, and vertical velocity is zero.
 def reset_ball(state: ServerGameState, direction: Literal[-1, 1]) -> None:
     """Place the ball at center after a point and set its horizontal direction."""
     state.ball_x = SCREEN_WIDTH / 2
@@ -258,6 +285,10 @@ def reset_ball(state: ServerGameState, direction: Literal[-1, 1]) -> None:
     state.ball_vy = 0.0
 
 
+# Author: Ethan Winston and Dylan Heineman
+# Purpose: Receive, validate, and apply messages from one player.
+# Pre: Player and peer sockets are connected and assigned to a running session.
+# Post: Valid inputs update state; disconnects or invalid input stop the session.
 def handle_client(
     player: PlayerClient,
     clients: tuple[PlayerClient, PlayerClient],
@@ -298,6 +329,10 @@ def handle_client(
         stop_session(clients, state)
 
 
+# Author: Ethan Winston
+# Purpose: Mark the game session stopped and unblock player socket readers.
+# Pre: The client collection and session state have been initialized.
+# Post: The stopped event is set and each player socket is shut down.
 def stop_session(
     clients: Sequence[PlayerClient], state: ServerGameState
 ) -> None:
@@ -312,6 +347,10 @@ def stop_session(
             pass
 
 
+# Author: Ethan Winston
+# Purpose: Advance and broadcast game state at the configured tick rate.
+# Pre: Both player clients are connected and the session is not stopped.
+# Post: State snapshots are broadcast until the session stops or a send fails.
 def run_game_loop(
     clients: tuple[PlayerClient, PlayerClient], state: ServerGameState
 ) -> None:
@@ -334,7 +373,10 @@ def run_game_loop(
         else:
             next_tick = time.monotonic()
 
-# Modified by Dylan
+# Author: Ethan Winston and Dylan Heineman
+# Purpose: Accept players and spectators, then manage the shared game session.
+# Pre: The listening socket is bound and listening for TCP connections.
+# Post: The session runs until stopped; accepted sockets and worker threads are cleaned up.
 def serve_clients(server_socket: socket.socket) -> None:
     """Accept two clients and run their server-authoritative Pong session."""
     clients: list[PlayerClient] = []
@@ -400,6 +442,10 @@ def serve_clients(server_socket: socket.socket) -> None:
             spectator.close()
 
 
+# Author: Ethan Winston
+# Purpose: Bind the configured server address and begin accepting game connections.
+# Pre: The configured host and port are available for binding.
+# Post: The server accepts and serves one game session.
 def main() -> None:
     """Start the two-client connectivity server."""
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server_socket:
