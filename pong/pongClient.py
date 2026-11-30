@@ -89,20 +89,24 @@ def playGame(screenWidth:int, screenHeight:int, playerPaddle:str, client:socket.
             if event.type == pygame.QUIT:
                 pygame.quit()
                 sys.exit()
-            elif event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_DOWN:
-                    playerPaddleObj.moving = "down"
 
-                elif event.key == pygame.K_UP:
-                    playerPaddleObj.moving = "up"
+            # Only allow players to move their paddles
+            elif playerPaddle != "spectator":
+                if event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_DOWN:
+                        playerPaddleObj.moving = "down"
 
-            elif event.type == pygame.KEYUP:
-                playerPaddleObj.moving = ""
+                    elif event.key == pygame.K_UP:
+                        playerPaddleObj.moving = "up"
+
+                elif event.type == pygame.KEYUP:
+                    playerPaddleObj.moving = ""
 
         # =========================================================================================
 
         # Send paddle position, only while moving
-        if playerPaddleObj.moving != "":
+        # Don't send for spectators
+        if playerPaddleObj.moving != "" and playerPaddle != "spectator":
             # One JSON message: type, paddle y position, sequence number
             msg = {"type": "paddle", "y": playerPaddleObj.rect.y, "sequence": seq}
             try:
@@ -134,8 +138,12 @@ def playGame(screenWidth:int, screenHeight:int, playerPaddle:str, client:socket.
             line, _, buf = buf.partition(b"\n")
             state = json.loads(line)
             if state.get("type") == "state":
+                # Spectators control nothing, so take both paddles from the server
+                if playerPaddle == "spectator":
+                    leftPaddle.rect.y = state["left_paddle_y"]
+                    rightPaddle.rect.y = state["right_paddle_y"]
                 # Server sends both paddles, so only take opponent position
-                if playerPaddle == "left":
+                elif playerPaddle == "left":
                     opponentPaddleObj.rect.y = state["right_paddle_y"]
                 else:
                     opponentPaddleObj.rect.y = state["left_paddle_y"]
