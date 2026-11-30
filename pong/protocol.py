@@ -59,6 +59,10 @@ ClientMessage = Union[PaddleUpdate, RematchVote]
 ProtocolMessage = Union[WelcomeMessage, PaddleUpdate, RematchVote, GameState]
 
 
+# Author: Ethan Winston
+# Purpose: Create the server's initial player or spectator welcome message.
+# Pre: player is "left", "right", or "spectator".
+# Post: Returns a welcome message with protocol version and screen dimensions.
 def make_welcome(player: Literal["left", "right", "spectator"]) -> WelcomeMessage:
     """Create the initial server message assigning a player and screen size."""
     return {
@@ -70,6 +74,10 @@ def make_welcome(player: Literal["left", "right", "spectator"]) -> WelcomeMessag
     }
 
 
+# Author: Ethan Winston
+# Purpose: Create a validated client update for one paddle position.
+# Pre: sequence is a non-negative integer and y is a finite paddle position.
+# Post: Returns a PaddleUpdate; raises ValueError when either value is invalid.
 def make_paddle_update(sequence: int, y: Union[int, float]) -> PaddleUpdate:
     """Create a client input containing only its paddle's top-edge y position."""
     if isinstance(sequence, bool) or not isinstance(sequence, int) or sequence < 0:
@@ -93,11 +101,19 @@ def make_rematch_vote(vote: Literal["yes", "no"]) -> RematchVote:
     return {"type": "rematch", "vote": vote}
 
 
+# Author: Ethan Winston
+# Purpose: Serialize a protocol message into a newline-delimited JSON frame.
+# Pre: message is a JSON-serializable protocol message.
+# Post: Returns the UTF-8 encoded message terminated by a newline.
 def encode_message(message: ProtocolMessage) -> bytes:
     """Encode one protocol message as a newline-delimited UTF-8 JSON frame."""
     return json.dumps(message, separators=(",", ":"), allow_nan=False).encode("utf-8") + b"\n"
 
 
+# Author: Ethan Winston
+# Purpose: Decode and validate one complete client paddle-update frame.
+# Pre: line contains a newline-terminated UTF-8 JSON frame.
+# Post: Returns a validated PaddleUpdate; raises ValueError for invalid input.
 def decode_paddle_update(line: bytes) -> PaddleUpdate:
     """Decode and validate one complete client paddle-update frame."""
     if not line.endswith(b"\n"):
