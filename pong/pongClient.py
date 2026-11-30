@@ -83,22 +83,24 @@ def playGame(screenWidth:int, screenHeight:int, playerPaddle:str, client:socket.
             if event.type == pygame.QUIT:
                 pygame.quit()
                 sys.exit()
-            elif event.type == pygame.KEYDOWN:
-                if event.key == pygame.K_DOWN:
-                    playerPaddleObj.moving = "down"
 
-                elif event.key == pygame.K_UP:
-                    playerPaddleObj.moving = "up"
+            # Only allow the player to move their paddle if they are not a spectator (Dylan)
+            elif playerPaddle != "spectator":
+                if event.type == pygame.KEYDOWN:
+                    if event.key == pygame.K_DOWN:
+                        playerPaddleObj.moving = "down"
 
-            elif event.type == pygame.KEYUP:
-                playerPaddleObj.moving = ""
+                    elif event.key == pygame.K_UP:
+                        playerPaddleObj.moving = "up"
+                elif event.type == pygame.KEYUP:
+                    playerPaddleObj.moving = ""
 
         # =========================================================================================
         # Your code here to send an update to the server on your paddle's information,
         # where the ball is and the current score.
         # Feel free to change when the score is updated to suit your needs/requirements
         # send my paddle position, only while moving
-        if playerPaddleObj.moving != "":
+        if playerPaddle != "spectator" and playerPaddleObj.moving != "": # Dylan - added check to not send paddle updates if the player is a spectator
             msg = {"type": "paddle", "y": playerPaddleObj.rect.y, "sequence": seq}
             try:
                 client.sendall((json.dumps(msg) + "\n").encode())
@@ -120,7 +122,15 @@ def playGame(screenWidth:int, screenHeight:int, playerPaddle:str, client:socket.
             line, _, buf = buf.partition(b"\n")
             state = json.loads(line)
             if state.get("type") == "state":
-                if playerPaddle == "left":
+                if playerPaddle == "spectator":
+                    # Sync all data from server for spectators (Dylan)
+                    leftPaddle.rect.y = state["left_paddle_y"]
+                    rightPaddle.rect.y = state["right_paddle_y"]
+                    ball.rect.x = state["ball_x"]
+                    ball.rect.y = state["ball_y"]
+                    lScore = state["left_score"]
+                    rScore = state["right_score"]
+                elif playerPaddle == "left":
                     opponentPaddleObj.rect.y = state["right_paddle_y"]
                 else:
                     opponentPaddleObj.rect.y = state["left_paddle_y"]
@@ -148,30 +158,32 @@ def playGame(screenWidth:int, screenHeight:int, playerPaddle:str, client:socket.
         else:
 
             # ==== Ball Logic =====================================================================
-            ball.updatePos()
+            # Only update the ball if the player is not a spectator (Dylan)
+            if playerPaddle != "spectator":
+                ball.updatePos()
 
-            # If the ball makes it past the edge of the screen, update score, etc.
-            if ball.rect.x > screenWidth:
-                lScore += 1
-                pointSound.play()
-                ball.reset(nowGoing="left")
-            elif ball.rect.x < 0:
-                rScore += 1
-                pointSound.play()
-                ball.reset(nowGoing="right")
+                # If the ball makes it past the edge of the screen, update score, etc.
+                if ball.rect.x > screenWidth:
+                    lScore += 1
+                    pointSound.play()
+                    ball.reset(nowGoing="left")
+                elif ball.rect.x < 0:
+                    rScore += 1
+                    pointSound.play()
+                    ball.reset(nowGoing="right")
                 
-            # If the ball hits a paddle
-            if ball.rect.colliderect(playerPaddleObj.rect):
-                bounceSound.play()
-                ball.hitPaddle(playerPaddleObj.rect.center[1])
-            elif ball.rect.colliderect(opponentPaddleObj.rect):
-                bounceSound.play()
-                ball.hitPaddle(opponentPaddleObj.rect.center[1])
+                # If the ball hits a paddle
+                if ball.rect.colliderect(playerPaddleObj.rect):
+                    bounceSound.play()
+                    ball.hitPaddle(playerPaddleObj.rect.center[1])
+                elif ball.rect.colliderect(opponentPaddleObj.rect):
+                    bounceSound.play()
+                    ball.hitPaddle(opponentPaddleObj.rect.center[1])
                 
-            # If the ball hits a wall
-            if ball.rect.colliderect(topWall) or ball.rect.colliderect(bottomWall):
-                bounceSound.play()
-                ball.hitWall()
+                # If the ball hits a wall
+                if ball.rect.colliderect(topWall) or ball.rect.colliderect(bottomWall):
+                    bounceSound.play()
+                    ball.hitWall()
             
             pygame.draw.rect(screen, WHITE, ball)
             # ==== End Ball Logic =================================================================

@@ -130,6 +130,26 @@ class ServerConnectionTests(unittest.TestCase):
         self.assertEqual(left_state["left_score"], 0)
         self.assertEqual(left_state["right_score"], 0)
 
+    def test_multiple_spectators_receive_welcome_and_game_state(self) -> None:
+        """Every connection after the players is welcomed as a spectator and updated."""
+        self.connect_players()
+        spectators = [self.connect_client() for _ in range(3)]
+
+        for spectator in spectators:
+            welcome = self.receive_message(spectator)
+            self.assertEqual(
+                (welcome["type"], welcome["player"]),
+                ("welcome", "spectator"),
+            )
+
+            state = self.receive_message(spectator)
+            self.assertEqual(state["type"], "state")
+            self.assertIn("ball_x", state)
+            self.assertIn("left_paddle_y", state)
+            self.assertIn("right_paddle_y", state)
+            self.assertIn("left_score", state)
+            self.assertIn("right_score", state)
+
     def test_invalid_client_state_is_rejected(self) -> None:
         """Clients cannot supply ball or score values in a paddle update."""
         left_client, right_client = self.connect_players()
