@@ -16,9 +16,13 @@ from assets.code.helperCode import *
 
 from protocol import encode_message, make_rematch_vote
 
-# Reads one complete message 
-# Keeps reading into buf until a "\n" (end of message) is reached
-# Parses everything before it as JSON and returns it with the leftover bytes
+# Author: Isaac Kleinjan
+# Purpose: Reads one complete message 
+#          Keeps reading into buf until a "\n" (end of message) is reached
+#          Parses everything before it as JSON and returns it with the leftover bytes
+# Pre:     client is a connected, blocking socket and buf is a bytes object
+# Post:    Returns the parsed JSON object and any leftover bytes
+#          Raises ConnectionError if the server closes the connection
 def read_line(client, buf):
     while b"\n" not in buf:
         chunk = client.recv(4096)
@@ -28,8 +32,15 @@ def read_line(client, buf):
     line, _, buf = buf.partition(b"\n")
     return json.loads(line), buf
 
-# Runs one player's game window
-# Sends paddle positions to server, then draws paddles, ball, and score from server's game state
+# Author: Isaac Kleinjan, Dylan Heineman
+# Purpose: Runs the game window for a player or spectator
+#          Sends paddle updates and rematch votes to the server
+#          Draws the paddles, ball, and score from the server's game state
+# Pre:     client is a connected TCP socket and the welcome message has been read
+#          playerPaddle is "left", "right", or "spectator"
+#          buf holds any bytes received after the welcome message
+# Post:    Returns when the connection closes or is lost
+#          Exits the program if the game window is closed
 def playGame(screenWidth:int, screenHeight:int, playerPaddle:str, client:socket.socket, buf:bytes=b"") -> None:
     
     # Pygame inits
@@ -226,8 +237,13 @@ def playGame(screenWidth:int, screenHeight:int, playerPaddle:str, client:socket.
         pygame.display.flip()
         clock.tick(60)
         
-# Called when Join button is clicked
-# Connects to the server, reads its welcome message, then starts the game
+# Author: Isaac Kleinjan
+# Purpose: Called when the Join button is clicked
+#          Connects to the server, reads its welcome message, and starts the game
+# Pre:     ip and port hold the server's address, with port being a number
+#          errorLabel and app belong to the open start screen
+# Post:    Shows an error and returns if the connection fails
+#          Otherwise runs the game, then closes the socket and quits the app
 def joinServer(ip:str, port:str, errorLabel:tk.Label, app:tk.Tk) -> None:
     client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     # Connect to server and show if it fails
@@ -254,7 +270,10 @@ def joinServer(ip:str, port:str, errorLabel:tk.Label, app:tk.Tk) -> None:
     app.quit()
 
 
-# This displays the opening screen
+# Author: Provided starter code
+# Purpose: Displays the opening screen where the user enters the server IP and port
+# Pre:     The program is run from the folder containing assets
+# Post:    The window stays open until the app quits or the user closes it
 def startScreen():
     app = tk.Tk()
     app.title("Server Info")
