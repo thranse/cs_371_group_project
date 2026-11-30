@@ -1,5 +1,5 @@
-# Contributing Authors: Dylan Heineman
-# Email Addresses:      dahe241@uky.edu
+# Contributing Authors: Ethan Winston, Dylan Heineman
+# Email Addresses:      etwi236@uky.edu, dahe241@uky.edu
 # Date:                 11/30/26
 # Purpose:              Defines and encodes/decodes wire messages for the client and server.
 
