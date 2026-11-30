@@ -1,4 +1,7 @@
-"""Wire-message definitions for the Pong client/server protocol."""
+# Contributing Authors: Dylan Heineman
+# Email Addresses:      dahe241@uky.edu
+# Date:                 11/30/26
+# Purpose:              Defines and encodes/decodes wire messages for the client and server.
 
 import json
 import math
@@ -19,7 +22,7 @@ class WelcomeMessage(TypedDict):
 
     type: Literal["welcome"]
     protocol_version: int
-    player: Literal["left", "right", "spectator"] # Dylan - added "spectator" for bonus
+    player: Literal["left", "right", "spectator"]
     width: int
     height: int
 
@@ -31,7 +34,6 @@ class PaddleUpdate(TypedDict):
     sequence: int
     y: float
 
-# Dylan - added RematchVote for bonus
 class RematchVote(TypedDict):
     """One player's rematch vote"""
 
@@ -53,11 +55,11 @@ class GameState(TypedDict):
     right_score: int
 
 
-ClientMessage = Union[PaddleUpdate, RematchVote] # Dylan - added RematchVote for bonus
+ClientMessage = Union[PaddleUpdate, RematchVote]
 ProtocolMessage = Union[WelcomeMessage, PaddleUpdate, RematchVote, GameState]
 
 
-def make_welcome(player: Literal["left", "right", "spectator"]) -> WelcomeMessage: # Dylan - added "spectator" for bonus
+def make_welcome(player: Literal["left", "right", "spectator"]) -> WelcomeMessage:
     """Create the initial server message assigning a player and screen size."""
     return {
         "type": "welcome",
@@ -80,9 +82,12 @@ def make_paddle_update(sequence: int, y: Union[int, float]) -> PaddleUpdate:
         )
     return {"type": "paddle", "sequence": sequence, "y": float(y)}
 
-# Dylan - added to handle making rematch votes
+# Author:   Dylan Heineman
+# Purpose:  Creates a client input containing its rematch vote
+# Pre:      vote is "yes" or "no"
+# Post:     Returns a RematchVote with the type "rematch" and the supplied vote;
+#           raises ValueError if vote is invalid.
 def make_rematch_vote(vote: Literal["yes", "no"]) -> RematchVote:
-    """Create a client input containing its rematch vote."""
     if vote not in ("yes", "no"):
         raise ValueError("rematch vote must be 'yes' or 'no'")
     return {"type": "rematch", "vote": vote}
@@ -109,9 +114,12 @@ def decode_paddle_update(line: bytes) -> PaddleUpdate:
         raise ValueError("message type must be 'paddle'")
     return make_paddle_update(message["sequence"], message["y"])
 
-# Dylan - added to handle rematch votes
+# Author:   Dylan Heineman
+# Purpose:  Decodes and validates one complete client rematch vote frame
+# Pre:      line is a bytes object containing a newline-terminated message.
+# Post:     Returns a validated RematchVote if the frame is valid;
+#           raises ValueError otherwise
 def decode_rematch_vote(line: bytes) -> RematchVote:
-    """Decode and validate one complete client rematch-vote frame."""
     if not line.endswith(b"\n"):
         raise ValueError("message must end with a newline")
 
@@ -126,9 +134,14 @@ def decode_rematch_vote(line: bytes) -> RematchVote:
         raise ValueError("message type must be 'rematch'")
     return make_rematch_vote(message["vote"])
 
-# Dylan - added to handle multiple types of client messages
+# Author:   Dylan Heineman
+# Purpose:  Decodes and validates one complete client message frame;
+#           determines type and calls the appropriate sub-decoder
+# Pre:      line is a bytes object containing a newline-terminated message.
+# Post:     Returns a validated PaddleUpdate or RematchVote based on its type;
+#           raises ValueError if the frame is misformatted or has an
+#           unsupported type.
 def decode_client_message(line: bytes) -> ClientMessage:
-    """Decode and validate one complete client message frame."""
     if not line.endswith(b"\n"):
         raise ValueError("message must end with a newline")
 
