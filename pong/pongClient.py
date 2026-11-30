@@ -1,7 +1,7 @@
 # =================================================================================================
 # Contributing Authors:	    Isaac Kleinjan, Dylan Heineman
 # Email Addresses:          ikl223@uky.edu, dahe241@uky.edu
-# Date:                     11/29/2026
+# Date:                     11/30/2026
 # Purpose:                  Connects to the server over TCP. Sends this player's paddle position
 #                           and draws the paddles, ball, and score from the server's game state.
 # =================================================================================================
@@ -220,34 +220,7 @@ def playGame(screenWidth:int, screenHeight:int, playerPaddle:str, client:socket.
             winMessage = screen.blit(textSurface, textRect)
         else:
             # Ball logic and scoring handled by server but left to fill gaps
-            # ==== Ball Logic =====================================================================
-            ball.updatePos()
-
-            # If the ball makes it past the edge of the screen, update score, etc.
-            if ball.rect.x > screenWidth:
-                lScore += 1
-                pointSound.play()
-                ball.reset(nowGoing="left")
-            elif ball.rect.x < 0:
-                rScore += 1
-                pointSound.play()
-                ball.reset(nowGoing="right")
-                
-            # If the ball hits a paddle
-            if ball.rect.colliderect(playerPaddleObj.rect):
-                bounceSound.play()
-                ball.hitPaddle(playerPaddleObj.rect.center[1])
-            elif ball.rect.colliderect(opponentPaddleObj.rect):
-                bounceSound.play()
-                ball.hitPaddle(opponentPaddleObj.rect.center[1])
-                
-            # If the ball hits a wall
-            if ball.rect.colliderect(topWall) or ball.rect.colliderect(bottomWall):
-                bounceSound.play()
-                ball.hitWall()
-            
             pygame.draw.rect(screen, WHITE, ball)
-            # ==== End Ball Logic =================================================================
 
         # Drawing the dotted line in the center
         for i in centerLine:
