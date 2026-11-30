@@ -19,7 +19,7 @@ class WelcomeMessage(TypedDict):
 
     type: Literal["welcome"]
     protocol_version: int
-    player: Literal["left", "right"]
+    player: Literal["left", "right", "spectator"] # Dylan - added "spectator" for bonus
     width: int
     height: int
 
@@ -50,7 +50,7 @@ class GameState(TypedDict):
 ProtocolMessage = Union[WelcomeMessage, PaddleUpdate, GameState]
 
 
-def make_welcome(player: Literal["left", "right"]) -> WelcomeMessage:
+def make_welcome(player: Literal["left", "right", "spectator"]) -> WelcomeMessage: # Dylan - added "spectator" for bonus
     """Create the initial server message assigning a player and screen size."""
     return {
         "type": "welcome",

@@ -73,6 +73,9 @@ class ServerGameState:
         default_factory=lambda: {"left": -1, "right": -1}
     )
 
+    # Track connected spectators so the server can broadcast state to them as well.
+    spectators: list[socket.socket] = field(default_factory=list)
+
     # The lock protects state shared by the network handlers and game loop.
     lock: ContextManager[bool] = field(default_factory=threading.Lock)
     stopped: threading.Event = field(default_factory=threading.Event)
@@ -83,7 +86,6 @@ class PlayerClient(TypedDict):
 
     side: Literal["left", "right"]
     socket: socket.socket
-
 
 def send_message(client: socket.socket, message: ProtocolMessage) -> None:
     """Send one newline-delimited JSON message to a connected client."""
@@ -109,13 +111,27 @@ def make_state_snapshot(state: ServerGameState) -> GameState:
 def broadcast_state(
     clients: tuple[PlayerClient, PlayerClient], state: ServerGameState
 ) -> None:
-    """Send the same consistent server snapshot to each connected player."""
+    """Send the same consistent server snapshot to each connected player and spectator."""
     # Lock once so both frames are created from the exact same game-state values.
     with state.lock:
         message = make_state_snapshot(state)
         frame = encode_message(message)
+
+        # Broadcast to the active players
         for player in clients:
             player["socket"].sendall(frame)
+
+        # Broadcast to the spectators; remove any that have disconnected.
+        disconnected_spectators = []
+        for spec_sock in state.spectators:
+            try:
+                spec_sock.sendall(frame)
+            except OSError:
+                disconnected_spectators.append(spec_sock)
+                
+        for spec_sock in disconnected_spectators:
+            state.spectators.remove(spec_sock)
+            spec_sock.close()
 
 
 def apply_paddle_update(
@@ -284,7 +300,7 @@ def run_game_loop(
         else:
             next_tick = time.monotonic()
 
-
+# Modified by Dylan
 def serve_clients(server_socket: socket.socket) -> None:
     """Accept two clients and run their server-authoritative Pong session."""
     clients: list[PlayerClient] = []
@@ -319,7 +335,26 @@ def serve_clients(server_socket: socket.socket) -> None:
         ]
         for handler in handlers:
             handler.start()
-        run_game_loop(client_pair, state)
+
+        # Spawn a background thread for the game loop so the main thread can accept spectators.
+        game_thread = threading.Thread(
+            target=run_game_loop,
+            args=(client_pair, state),
+            daemon=True
+        )
+        game_thread.start()
+        handlers.append(game_thread)
+
+        # Keep the main thread alive to accept spectators
+        server_socket.settimeout(1.0)
+        while not state.stopped.is_set():
+            try:
+                connection, address = server_socket.accept()
+                send_message(connection, make_welcome("spectator"))
+                with state.lock:
+                    state.spectators.append(connection)
+            except socket.timeout:
+                continue
     finally:
         # Stop network activity, join handlers, and close every accepted socket.
         stop_session(clients, state)
@@ -327,6 +362,8 @@ def serve_clients(server_socket: socket.socket) -> None:
             handler.join(timeout=1)
         for client in clients:
             client["socket"].close()
+        for spectator in state.spectators:
+            spectator.close()
 
 
 def main() -> None:
