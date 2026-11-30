@@ -31,6 +31,12 @@ class PaddleUpdate(TypedDict):
     sequence: int
     y: float
 
+# Dylan - added RematchVote for bonus
+class RematchVote(TypedDict):
+    """One player's rematch vote"""
+
+    type: Literal["rematch"]
+    vote: Literal["yes", "no"]
 
 class GameState(TypedDict):
     """Authoritative state snapshot produced by the server."""
@@ -47,7 +53,8 @@ class GameState(TypedDict):
     right_score: int
 
 
-ProtocolMessage = Union[WelcomeMessage, PaddleUpdate, GameState]
+ClientMessage = Union[PaddleUpdate, RematchVote] # Dylan - added RematchVote for bonus
+ProtocolMessage = Union[WelcomeMessage, PaddleUpdate, RematchVote, GameState]
 
 
 def make_welcome(player: Literal["left", "right", "spectator"]) -> WelcomeMessage: # Dylan - added "spectator" for bonus
@@ -73,6 +80,13 @@ def make_paddle_update(sequence: int, y: Union[int, float]) -> PaddleUpdate:
         )
     return {"type": "paddle", "sequence": sequence, "y": float(y)}
 
+# Dylan - added to handle making rematch votes
+def make_rematch_vote(vote: Literal["yes", "no"]) -> RematchVote:
+    """Create a client input containing its rematch vote."""
+    if vote not in ("yes", "no"):
+        raise ValueError("rematch vote must be 'yes' or 'no'")
+    return {"type": "rematch", "vote": vote}
+
 
 def encode_message(message: ProtocolMessage) -> bytes:
     """Encode one protocol message as a newline-delimited UTF-8 JSON frame."""
@@ -94,3 +108,41 @@ def decode_paddle_update(line: bytes) -> PaddleUpdate:
     if message["type"] != "paddle":
         raise ValueError("message type must be 'paddle'")
     return make_paddle_update(message["sequence"], message["y"])
+
+# Dylan - added to handle rematch votes
+def decode_rematch_vote(line: bytes) -> RematchVote:
+    """Decode and validate one complete client rematch-vote frame."""
+    if not line.endswith(b"\n"):
+        raise ValueError("message must end with a newline")
+
+    try:
+        message = json.loads(line.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError("message must be valid UTF-8 JSON") from error
+
+    if not isinstance(message, dict) or set(message) != {"type", "vote"}:
+        raise ValueError("rematch vote must contain only type and vote")
+    if message["type"] != "rematch":
+        raise ValueError("message type must be 'rematch'")
+    return make_rematch_vote(message["vote"])
+
+# Dylan - added to handle multiple types of client messages
+def decode_client_message(line: bytes) -> ClientMessage:
+    """Decode and validate one complete client message frame."""
+    if not line.endswith(b"\n"):
+        raise ValueError("message must end with a newline")
+
+    try:
+        message = json.loads(line.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
+        raise ValueError("message must be valid UTF-8 JSON") from error
+
+    if not isinstance(message, dict) or "type" not in message:
+        raise ValueError("message must be a JSON object with a 'type' field")
+
+    if message["type"] == "paddle":
+        return decode_paddle_update(line)
+    elif message["type"] == "rematch":
+        return decode_rematch_vote(line)
+    else:
+        raise ValueError(f"unknown message type: {message['type']}")

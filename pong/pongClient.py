@@ -1,8 +1,9 @@
 # =================================================================================================
-# Contributing Authors:	    Isaac Kleinjan
-# Email Addresses:          ikl223@uky.edu
+# Contributing Authors:	    Isaac Kleinjan, Dylan Heineman
+# Email Addresses:          ikl223@uky.edu, dahe241@uky.edu
 # Date:                     11/29/2026
-# Purpose:                  Connects to the server over TCP. Sends this player's paddle position and draws the paddles, ball, and score from the server's game state.
+# Purpose:                  Connects to the server over TCP. Sends this player's paddle position
+#                           and draws the paddles, ball, and score from the server's game state.
 # =================================================================================================
 
 import pygame
@@ -12,6 +13,8 @@ import socket
 import json
 
 from assets.code.helperCode import *
+
+from protocol import encode_message, make_rematch_vote
 
 # Reads one complete message 
 # Keeps reading into buf until a "\n" (end of message) is reached
@@ -99,6 +102,18 @@ def playGame(screenWidth:int, screenHeight:int, playerPaddle:str, client:socket.
                     elif event.key == pygame.K_UP:
                         playerPaddleObj.moving = "up"
 
+                    # Send rematch votes with "y" and "n" if the game is over
+                    elif lScore > 4 or rScore > 4:
+                        if event.key == pygame.K_y:
+                            vote = make_rematch_vote("yes")
+                        elif event.key == pygame.K_n:
+                            vote = make_rematch_vote("no")
+                        else:
+                            vote = None
+
+                        if vote is not None:
+                            client.sendall(encode_message(vote))
+
                 elif event.type == pygame.KEYUP:
                     playerPaddleObj.moving = ""
 
@@ -138,6 +153,11 @@ def playGame(screenWidth:int, screenHeight:int, playerPaddle:str, client:socket.
             line, _, buf = buf.partition(b"\n")
             state = json.loads(line)
             if state.get("type") == "state":
+                # Reset client's paddle if the game is restarting after a game over
+                if (state["left_score"] == 0 and state["right_score"] == 0) and (lScore > 4 or rScore > 4):
+                    playerPaddleObj.rect.y = paddleStartPosY
+                    playerPaddleObj.moving = ""
+
                 # Spectators control nothing, so take both paddles from the server
                 if playerPaddle == "spectator":
                     leftPaddle.rect.y = state["left_paddle_y"]
@@ -179,7 +199,13 @@ def playGame(screenWidth:int, screenHeight:int, playerPaddle:str, client:socket.
             winText = "Player 1 Wins! " if lScore > 4 else "Player 2 Wins! "
             textSurface = winFont.render(winText, False, WHITE, (0,0,0))
             textRect = textSurface.get_rect()
-            textRect.center = ((screenWidth/2), screenHeight/2)
+            textRect.center = ((screenWidth/2), screenHeight/2 - 20)
+            winMessage = screen.blit(textSurface, textRect)
+
+            playAgainText = "Play again? (y/n)"
+            textSurface = winFont.render(playAgainText, False, WHITE, (0,0,0))
+            textRect = textSurface.get_rect()
+            textRect.center = ((screenWidth/2), screenHeight/2 + 20)
             winMessage = screen.blit(textSurface, textRect)
         else:
             # Ball logic and scoring handled by server

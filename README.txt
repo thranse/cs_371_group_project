@@ -5,12 +5,12 @@ Group Members & Email Addresses:
 
     Isaac Kleinjan, ikl223@uky.edu
     Person 1, person1@uky.edu
-    Person 2, person2@uky.edu
+    Dylan Heineman, dahe241@uky.edu
 
 Versioning
 ==========
 
-Github Link: 
+Github Link: https://github.com/thranse/cs_371_group_project
 
 General Info
 ============

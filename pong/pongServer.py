@@ -1,8 +1,8 @@
 # =================================================================================================
-# Contributing Authors: Ethan Winston
-# Email Addresses: etwi236@uky.edu 
-# Date:
-# Purpose: Accept two test clients and relay messages between them.
+# Contributing Authors:     Ethan Winston, Dylan Heineman
+# Email Addresses:          etwi236@uky.edu, dahe241@uky.edu
+# Date:                     11/29/26
+# Purpose:                  Accept two test clients and relay messages between them.
 # Misc:
 # =================================================================================================
 
@@ -12,18 +12,18 @@ import socket
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, ContextManager, Literal, Sequence, TypedDict
+from typing import TYPE_CHECKING, ContextManager, Literal, Sequence, TypedDict, Optional
 
 # Import protocol types only during static checking; production imports are below.
 if TYPE_CHECKING:
-    from .protocol import GameState, PaddleUpdate, ProtocolMessage
+    from .protocol import GameState, PaddleUpdate, RematchVote, ProtocolMessage
 
 if __package__:
     from .protocol import (
         PADDLE_HEIGHT,
         SCREEN_HEIGHT,
         SCREEN_WIDTH,
-        decode_paddle_update,
+        decode_client_message,
         encode_message,
         make_welcome,
     )
@@ -32,7 +32,7 @@ else:
         PADDLE_HEIGHT,
         SCREEN_HEIGHT,
         SCREEN_WIDTH,
-        decode_paddle_update,
+        decode_client_message,
         encode_message,
         make_welcome,
     )
@@ -73,7 +73,12 @@ class ServerGameState:
         default_factory=lambda: {"left": -1, "right": -1}
     )
 
-    # Track connected spectators so the server can broadcast state to them as well.
+    # Track votes for restarting the game (Dylan)
+    rematch_votes: dict[Literal["left", "right"], Optional[Literal["yes", "no"]]] = field(
+        default_factory=lambda: {"left": None, "right": None}
+    )
+
+    # Track connected spectators so the server can broadcast state to them as well. (Dylan)
     spectators: list[socket.socket] = field(default_factory=list)
 
     # The lock protects state shared by the network handlers and game loop.
@@ -151,6 +156,31 @@ def apply_paddle_update(
         else:
             state.right_paddle_y = update["y"]
         state.last_input_sequence[side] = update["sequence"]
+
+
+# Dylan - added to handle new rematch voting
+def apply_rematch_vote(
+        clients: tuple[PlayerClient, PlayerClient],
+        state: ServerGameState,
+        side: Literal["left", "right"],
+        vote: RematchVote,
+) -> None:
+    """Record rematch votes from each player and act on them"""
+    with state.lock:
+        # Only allow votes if the game is over
+        if max(state.left_score, state.right_score) >= WINNING_SCORE:
+            state.rematch_votes[side] = vote["vote"]
+
+            # Reset and restart the game if both clients responded "yes"
+            if all(choice == "yes" for choice in state.rematch_votes.values()):
+                state.left_score = 0
+                state.right_score = 0
+                state.left_paddle_y = (SCREEN_HEIGHT - PADDLE_HEIGHT) / 2
+                state.right_paddle_y = (SCREEN_HEIGHT - PADDLE_HEIGHT) / 2
+                reset_ball(state, direction=-1)
+                state.rematch_votes = {"left": None, "right": None}
+            elif any(choice == "no" for choice in state.rematch_votes.values()):
+                stop_session(clients, state);
 
 
 def step_game_state(state: ServerGameState) -> None:
@@ -251,8 +281,12 @@ def handle_client(
                 # Limit both complete frames and partial unframed payloads.
                 if len(frame) > MAX_MESSAGE_BYTES:
                     raise ValueError("client message exceeds the maximum frame size")
-                update = decode_paddle_update(frame)
-                apply_paddle_update(state, player["side"], update)
+                # Decode the client message and apply based on type
+                message = decode_client_message(frame)
+                if message["type"] == "paddle":
+                    apply_paddle_update(state, player["side"], message)
+                elif message["type"] == "rematch":
+                    apply_rematch_vote(clients, state, player["side"], message)
             if len(pending) >= MAX_MESSAGE_BYTES:
                 raise ValueError("client message exceeds the maximum frame size")
     except OSError as error:
@@ -372,7 +406,7 @@ def main() -> None:
         server_socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         server_socket.bind((HOST, PORT))
         server_socket.listen(2)
-        print(f"Waiting for two clients on {HOST}:{PORT}")
+        print(f"Waiting for clients on {HOST}:{PORT}")
         serve_clients(server_socket)
 
 
