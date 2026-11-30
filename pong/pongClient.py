@@ -1,9 +1,8 @@
 # =================================================================================================
-# Contributing Authors:	    <Anyone who touched the code>
-# Email Addresses:          <Your uky.edu email addresses>
-# Date:                     <The date the file was last edited>
-# Purpose:                  <How this file contributes to the project>
-# Misc:                     <Not Required.  Anything else you might want to include>
+# Contributing Authors:	    Isaac Kleinjan
+# Email Addresses:          ikl223@uky.edu
+# Date:                     11/29/2026
+# Purpose:                  Connects to the server over TCP. Sends this player's paddle position and draws the paddles, ball, and score from the server's game state.
 # =================================================================================================
 
 import pygame
@@ -14,8 +13,10 @@ import json
 
 from assets.code.helperCode import *
 
+# Reads one complete message 
+# Keeps reading into buf until a "\n" (end of message) is reached
+# Parses everything before it as JSON and returns it with the leftover bytes
 def read_line(client, buf):
-    """Block until one full newline-terminated JSON message arrives."""
     while b"\n" not in buf:
         chunk = client.recv(4096)
         if not chunk:
@@ -24,9 +25,8 @@ def read_line(client, buf):
     line, _, buf = buf.partition(b"\n")
     return json.loads(line), buf
 
-# This is the main game loop.  For the most part, you will not need to modify this.  The sections
-# where you should add to the code are marked.  Feel free to change any part of this project
-# to suit your needs.
+# Runs one player's game window
+# Sends paddle positions to server, then draws paddles, ball, and score from server's game state
 def playGame(screenWidth:int, screenHeight:int, playerPaddle:str, client:socket.socket, buf:bytes=b"") -> None:
     
     # Pygame inits
@@ -69,10 +69,16 @@ def playGame(screenWidth:int, screenHeight:int, playerPaddle:str, client:socket.
     lScore = 0
     rScore = 0
 
-    sync = 0
-
+    # Turn blocking off so that recv() returns immediately
+    # Prevent the game from freezing when nothing is sending
     client.setblocking(False)
+
+    # Sequence number for paddle updates
+    # Only accepted when number is higher than the last one from the player
     seq = 0
+
+    # Previous ball velocity to detect bounces
+    prevVx, prevVy = -5, 0
 
     while True:
         # Wiping the screen
@@ -83,59 +89,71 @@ def playGame(screenWidth:int, screenHeight:int, playerPaddle:str, client:socket.
             if event.type == pygame.QUIT:
                 pygame.quit()
                 sys.exit()
+            elif event.type == pygame.KEYDOWN:
+                if event.key == pygame.K_DOWN:
+                    playerPaddleObj.moving = "down"
 
-            # Only allow the player to move their paddle if they are not a spectator (Dylan)
-            elif playerPaddle != "spectator":
-                if event.type == pygame.KEYDOWN:
-                    if event.key == pygame.K_DOWN:
-                        playerPaddleObj.moving = "down"
+                elif event.key == pygame.K_UP:
+                    playerPaddleObj.moving = "up"
 
-                    elif event.key == pygame.K_UP:
-                        playerPaddleObj.moving = "up"
-                elif event.type == pygame.KEYUP:
-                    playerPaddleObj.moving = ""
+            elif event.type == pygame.KEYUP:
+                playerPaddleObj.moving = ""
 
         # =========================================================================================
-        # Your code here to send an update to the server on your paddle's information,
-        # where the ball is and the current score.
-        # Feel free to change when the score is updated to suit your needs/requirements
-        # send my paddle position, only while moving
-        if playerPaddle != "spectator" and playerPaddleObj.moving != "": # Dylan - added check to not send paddle updates if the player is a spectator
+
+        # Send paddle position, only while moving
+        if playerPaddleObj.moving != "":
+            # One JSON message: type, paddle y position, sequence number
             msg = {"type": "paddle", "y": playerPaddleObj.rect.y, "sequence": seq}
             try:
+                # Add "\n" to mark the end of message
                 client.sendall((json.dumps(msg) + "\n").encode())
+                # Increase seq only on successful message
                 seq += 1
             except (BlockingIOError, OSError):
+                # On network error, skip update
                 pass
 
-                # read anything the server sent
+        # Read anything the server sent (never waits)
         try:
             chunk = client.recv(4096)
             if not chunk:
-                break                       # server closed the connection
+                # Empty read means server closed (end game)
+                break
+            # Add new bytes to buffer since message can arrive in pieces
             buf += chunk
         except BlockingIOError:
+            # Nothing to read (continue)
             pass
         except OSError:
+            # Connection lost (end game)
             break
+
+        # Pull out each complete message
         while b"\n" in buf:
             line, _, buf = buf.partition(b"\n")
             state = json.loads(line)
             if state.get("type") == "state":
-                if playerPaddle == "spectator":
-                    # Sync all data from server for spectators (Dylan)
-                    leftPaddle.rect.y = state["left_paddle_y"]
-                    rightPaddle.rect.y = state["right_paddle_y"]
-                    ball.rect.x = state["ball_x"]
-                    ball.rect.y = state["ball_y"]
-                    lScore = state["left_score"]
-                    rScore = state["right_score"]
-                elif playerPaddle == "left":
+                # Server sends both paddles, so only take opponent position
+                if playerPaddle == "left":
                     opponentPaddleObj.rect.y = state["right_paddle_y"]
                 else:
                     opponentPaddleObj.rect.y = state["left_paddle_y"]
+                # Position comes from server, so make sure paddle isn't moved locally
                 opponentPaddleObj.moving = ""
-        
+
+                # Play a sound when the score changes or the ball's direction flips
+                if state["left_score"] + state["right_score"] > lScore + rScore:
+                    pointSound.play()
+                elif state["ball_vx"] * prevVx < 0 or state["ball_vy"] * prevVy < 0:
+                    bounceSound.play()
+                prevVx, prevVy = state["ball_vx"], state["ball_vy"]
+
+                # Server runs ball and scoring, so copy its values
+                ball.rect.x = int(state["ball_x"])
+                ball.rect.y = int(state["ball_y"])
+                lScore = state["left_score"]
+                rScore = state["right_score"]
         
         # =========================================================================================
 
@@ -156,37 +174,8 @@ def playGame(screenWidth:int, screenHeight:int, playerPaddle:str, client:socket.
             textRect.center = ((screenWidth/2), screenHeight/2)
             winMessage = screen.blit(textSurface, textRect)
         else:
-
-            # ==== Ball Logic =====================================================================
-            # Only update the ball if the player is not a spectator (Dylan)
-            if playerPaddle != "spectator":
-                ball.updatePos()
-
-                # If the ball makes it past the edge of the screen, update score, etc.
-                if ball.rect.x > screenWidth:
-                    lScore += 1
-                    pointSound.play()
-                    ball.reset(nowGoing="left")
-                elif ball.rect.x < 0:
-                    rScore += 1
-                    pointSound.play()
-                    ball.reset(nowGoing="right")
-                
-                # If the ball hits a paddle
-                if ball.rect.colliderect(playerPaddleObj.rect):
-                    bounceSound.play()
-                    ball.hitPaddle(playerPaddleObj.rect.center[1])
-                elif ball.rect.colliderect(opponentPaddleObj.rect):
-                    bounceSound.play()
-                    ball.hitPaddle(opponentPaddleObj.rect.center[1])
-                
-                # If the ball hits a wall
-                if ball.rect.colliderect(topWall) or ball.rect.colliderect(bottomWall):
-                    bounceSound.play()
-                    ball.hitWall()
-            
+            # Ball logic and scoring handled by server
             pygame.draw.rect(screen, WHITE, ball)
-            # ==== End Ball Logic =================================================================
 
         # Drawing the dotted line in the center
         for i in centerLine:
@@ -199,38 +188,15 @@ def playGame(screenWidth:int, screenHeight:int, playerPaddle:str, client:socket.
         pygame.draw.rect(screen, WHITE, topWall)
         pygame.draw.rect(screen, WHITE, bottomWall)
         scoreRect = updateScore(lScore, rScore, screen, WHITE, scoreFont)
+        # Redraw whole window each frame to stop afterimages
         pygame.display.flip()
         clock.tick(60)
         
-        # This number should be synchronized between you and your opponent.  If your number is larger
-        # then you are ahead of them in time, if theirs is larger, they are ahead of you, and you need to
-        # catch up (use their info)
-        sync += 1
-        # =========================================================================================
-        # Send your server update here at the end of the game loop to sync your game with your
-        # opponent's game
-
-        # =========================================================================================
-
-
-
-
-# This is where you will connect to the server to get the info required to call the game loop.  Mainly
-# the screen width, height and player paddle (either "left" or "right")
-# If you want to hard code the screen's dimensions into the code, that's fine, but you will need to know
-# which client is which
-
-    # Purpose:      This method is fired when the join button is clicked
-    # Arguments:
-    # ip            A string holding the IP address of the server
-    # port          A string holding the port the server is using
-    # errorLabel    A tk label widget, modify it's text to display messages to the user (example below)
-    # app           The tk window object, needed to kill the window
-    
-    # Create a socket and connect to the server
-    # You don't have to use SOCK_STREAM, use what you think is best
+# Called when Join button is clicked
+# Connects to the server, reads its welcome message, then starts the game
 def joinServer(ip:str, port:str, errorLabel:tk.Label, app:tk.Tk) -> None:
     client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    # Connect to server and show if it fails
     try:
         client.connect((ip, int(port)))
     except OSError as e:
@@ -240,23 +206,21 @@ def joinServer(ip:str, port:str, errorLabel:tk.Label, app:tk.Tk) -> None:
     errorLabel.config(text="Connected, waiting for the other player...")
     errorLabel.update()
 
+    # Wait for server's welcome message
     welcome, buf = read_line(client, b"")
-    print("WELCOME MESSAGE:", welcome)      # look at this to see the real field names
-    side = welcome["player"]          # "left" or "right"
+    # Get player's side and dimensions
+    side = welcome["player"]
     width = welcome["width"]
     height = welcome["height"]
 
     app.withdraw()
-    playGame(width, height, side, client, buf)   # 640x480 should match SCREEN_WIDTH/HEIGHT in protocol.py
+    # Pass buf so that received bytes aren't lost
+    playGame(width, height, side, client, buf)
+    client.close()
     app.quit()
 
-    # Close this window and start the game with the info passed to you from the server
-    #app.withdraw()     # Hides the window (we'll kill it later)
-    #playGame(screenWidth, screenHeight, ("left"|"right"), client)  # User will be either left or right paddle
-    #app.quit()         # Kills the window
 
-
-# This displays the opening screen, you don't need to edit this (but may if you like)
+# This displays the opening screen
 def startScreen():
     app = tk.Tk()
     app.title("Server Info")
