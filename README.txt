@@ -1,71 +1,93 @@
-Contact Info
-============
+Pong Online - CS 371 Fall 2026
+==============================
 
-Group Members & Email Addresses:
+Project
+-------
+This project is a networked Pong game. Two players connect to a TCP server and play
+against each other. The server owns the game state, advances the ball, handles collisions
+and scoring, and broadcasts state updates to the clients. Additional clients can join as
+read-only spectators.
 
-    Isaac Kleinjan, ikl223@uky.edu
-    Person 1, person1@uky.edu
-    Person 2, person2@uky.edu
+Group Members and Contact
+-------------------------
+Isaac Kleinjan - ikl223@uky.edu
+Ethan Winston - etwi236@uky.edu
+Dylan Heineman - dahe241@uky.edu
 
-Versioning
-==========
+GitHub: https://github.com/thranse/cs_371_group_project
 
-Github Link: 
+Project Files
+-------------
+ pong/pongClient.py       Tkinter connection screen and Pygame player/spectator client
+ pong/pongServer.py       TCP server, game loop, physics, scoring, spectators, and rematches
+ pong/protocol.py         Shared message formats, validation, and JSON framing
+ pong/assets/             Fonts, images, and sound effects
+ requirements.txt         Python package dependencies
 
-General Info
-============
-The current server milestone checks that two TCP clients can connect, receive player-side
-assignments, and play a server-authoritative game. The server validates paddle updates,
-advances the ball, handles collisions and scoring, and broadcasts shared snapshots at 60
-updates per second.
+Requirements and Installation
+------------------------------
+Use Python 3.9 or newer. From the project root, install the required package with:
 
-Protocol Contract
-=================
-The protocol is defined in `pong/protocol.py`. Messages are UTF-8 JSON objects, one per
-newline-terminated frame. TCP may split or combine frames, so the receiving side must
-buffer bytes until it has a complete line.
+    python -m pip install -r requirements.txt
 
-The server owns the game state: player paddle positions, ball position and velocity, and
-both scores. A client sends only its own paddle's top-edge y coordinate and a per-client,
-non-negative input sequence number:
+The project uses Pygame for graphics and audio. Networking, threading, JSON, and the
+Tkinter connection screen use Python's standard library.
 
-`{"type":"paddle","sequence":7,"y":215.0}`
+Running a Game
+--------------
+1. On the host computer, open a terminal in the project root and start the server:
 
-The server sends both clients an initial state snapshot and then a snapshot for each
-server tick. The snapshot sequence increases each tick:
+       python pong/pongServer.py
 
-`{"type":"state","sequence":42,"left_paddle_y":215.0,"right_paddle_y":200.0,"ball_x":320.0,"ball_y":240.0,"ball_vx":-5.0,"ball_vy":0.0,"left_score":1,"right_score":0}`
+   The server listens on all network interfaces at TCP port 12345 and waits for two
+   players. Allow inbound TCP traffic on port 12345 in the host computer's firewall if
+   required.
 
-On connection, the server sends a welcome frame containing protocol version, assigned
-side (`left` or `right`), and screen dimensions. It accepts only increasing paddle input
-sequences. The ball bounces from the walls and paddles; a missed ball awards a point and
-resets it toward the player who scored. The first player to five points wins, after which
-the server freezes the ball. The client applies the ball, score, and paddle values in
-each state snapshot to render the authoritative game; the client runs no ball or score
-simulation of its own.
+2. On each of the two player computers, open a terminal in the `pong` directory and run:
 
-Install Instructions
-====================
+       python pongClient.py
 
-Run the following line to install the required libraries for this project:
+3. In the client window, enter the host computer's reachable IP address and port
+   `12345`, then select Join. Use the host's LAN address for a local network game or its
+   VPN address when connecting over a VPN. Do not enter `0.0.0.0` as the client address.
 
-`pip3 install -r requirements.txt`
+4. The first player to connect is assigned the left paddle; the second is assigned the
+   right paddle. The server sends neither welcome message nor game state until both
+   players are connected. Connections made after the two players join are read-only
+   spectators.
 
-Connectivity Test
-=================
-From the project root, run:
+Gameplay
+--------
+- Use the Up and Down arrow keys to move your paddle.
+- The first player to score five points wins.
+- After a game ends, each player can press `y` to vote for a rematch or `n` to end the
+  session. A rematch starts only if both players vote yes; a no vote from either player
+  ends the session.
+- Spectators can watch the game but cannot control paddles or vote.
+- After a session ends, restart the server before starting another game.
 
-`python -m unittest discover -s pong -p "test_*.py"`
+Networking Protocol
+-------------------
+The client and server exchange newline-delimited UTF-8 JSON messages over TCP. The
+protocol is defined in `pong/protocol.py`. Clients send only their own paddle position and
+an increasing input sequence number. They may also send a yes/no rematch vote after a
+game ends. The server validates client messages and sends snapshots containing both
+paddle positions, ball position and velocity, score, and a server sequence number.
+Snapshots are broadcast to both players and all connected spectators at a target rate of
+60 updates per second.
 
-Start the server with:
+Testing
+-------
+From the project root, run the automated tests with:
 
-`python pong/pongServer.py`
+    python -m unittest discover -s pong -p "test_*.py"
 
-Connect two clients to the server computer's reachable IP address on port 12345. The
-first client receives the `left` assignment and the second receives `right`. Each client
-sends newline-delimited paddle updates; the server runs the game and sends state snapshots
-to both players. The automated tests exercise both the production server and the game
-physics.
+The tests cover protocol message validation, player startup and assignment, spectator
+connections, state broadcasts, game physics, collisions, and scoring.
 
-To start a client, run `python pongClient.py` from the `pong` folder, then enter the
-server's IP address (its VPN address, if playing over a VPN) and port in the Join window.
+Scope and Limitations
+---------------------
+The server supports one game session with two active players and additional spectators.
+The session ends if a player disconnects or either player votes no after a game. The
+project does not include player registration or authentication, encrypted communication,
+or a web leaderboard.
