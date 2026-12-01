@@ -76,15 +76,6 @@ paddle positions, ball position and velocity, score, and a server sequence numbe
 Snapshots are broadcast to both players and all connected spectators at a target rate of
 60 updates per second.
 
-Testing
--------
-From the project root, run the automated tests with:
-
-    python -m unittest discover -s pong -p "test_*.py"
-
-The tests cover protocol message validation, player startup and assignment, spectator
-connections, state broadcasts, game physics, collisions, and scoring.
-
 Scope and Limitations
 ---------------------
 The server supports one game session with two active players and additional spectators.
